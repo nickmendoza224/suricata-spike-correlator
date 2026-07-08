@@ -1,0 +1,37 @@
+# custom-spike.rules
+#
+# Rate-based detection rules. Suricata's `threshold` keyword does the
+# statistical work natively — no polling script required. Each rule
+# fires once the count of matching events from one source IP crosses
+# the threshold within the time window, then goes quiet until the
+# window resets.
+#
+# Install: copy this file to /etc/suricata/rules/custom-spike.rules
+# and add `- custom-spike.rules` under rule-files in suricata.yaml
+
+# Flags a host making an unusually high number of DNS queries in a
+# short window — e.g. malware doing DNS-based C2 beacon lookups,
+# or just a device suddenly chatty for a legitimate reason.
+alert dns any any -> any any (
+    msg:"SPIKE DNS query rate from host";
+    threshold: type threshold, track by_src, count 50, seconds 60;
+    sid:1000001; rev:1;
+)
+
+# Flags a host opening an unusually high number of TLS connections
+# in a short window.
+alert tls any any -> any any (
+    msg:"SPIKE TLS connection rate from host";
+    threshold: type threshold, track by_src, count 30, seconds 60;
+    sid:1000002; rev:1;
+)
+
+# Flags a host opening an unusually high number of raw TCP connections
+# — broader net than the TLS-specific rule above, catches non-HTTPS
+# traffic too.
+alert tcp any any -> any any (
+    msg:"SPIKE TCP connection rate from host";
+    flags:S;
+    threshold: type threshold, track by_src, count 40, seconds 60;
+    sid:1000003; rev:1;
+)

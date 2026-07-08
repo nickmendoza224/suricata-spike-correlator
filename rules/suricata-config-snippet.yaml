@@ -1,0 +1,34 @@
+# suricata-config-snippet.yaml
+#
+# These are the relevant sections to check/edit in your existing
+# /etc/suricata/suricata.yaml — don't replace your whole config with
+# this, just make sure these pieces are present.
+
+# 1. Point Suricata at your home network so `track by_src` behaves
+#    sensibly (adjust to match your actual LAN range).
+vars:
+  address-groups:
+    HOME_NET: "[192.168.1.0/24]"
+
+# 2. Load the custom rule file alongside Suricata's normal rule sets.
+rule-files:
+  - suricata.rules
+  - custom-spike.rules
+
+# 3. Make sure eve.json logging includes dns and tls event types —
+#    these are what let us see hostnames after a spike fires.
+#    TLS logging captures the SNI field specifically (unencrypted
+#    metadata), never the encrypted payload.
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      types:
+        - alert
+        - dns:
+            enabled: yes
+        - tls:
+            enabled: yes
+            extended: yes   # includes sni field
+        - flow

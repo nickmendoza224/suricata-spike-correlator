@@ -1,0 +1,2 @@
+# No third-party dependencies currently — eve_watcher.py uses only
+# the Python standard library (json, time, os, datetime, collections).
