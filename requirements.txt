@@ -1,2 +1,2 @@
-# No third-party dependencies currently — eve_watcher.py uses only
-# the Python standard library (json, time, os, datetime, collections).
+psycopg2-binary>=2.9.9
+python-dotenv>=1.0.0
