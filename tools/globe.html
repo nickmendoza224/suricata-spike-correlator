@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>home traffic globe</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  globe.html - live 3D view of where the home network's traffic goes.
+
+  Reads reports/globe_data.json (written by geo_enrich.py every 10s)
+  and draws an arc from home to every public destination. Serve it
+  from the tools/ directory so the relative path lines up:
+
+      cd tools
+      python3 -m http.server 8080
+      # then open http://<pi-address>:8080/globe.html
+
+  Rendering is globe.gl (three.js under the hood), loaded from a CDN -
+  the viewing browser needs internet access, but the Pi-side pipeline
+  stays fully offline.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #000010; overflow: hidden; }
+  #globe { width: 100vw; height: 100vh; }
+
+  #hud {
+    position: fixed; top: 12px; left: 12px; z-index: 10;
+    max-width: 300px; max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    background: rgba(5, 8, 20, 0.78);
+    border: 1px solid rgba(120, 160, 255, 0.25);
+    border-radius: 8px;
+    padding: 12px 14px;
+    color: #cdd6f4;
+    font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  }
+  #hud h1 { margin: 0 0 2px; font-size: 13px; color: #89b4fa; font-weight: 600; }
+  #hud .sub { color: #6c7086; }
+  #hud .err { color: #f38ba8; }
+  #hud ol { margin: 8px 0 0; padding-left: 20px; }
+  #hud li { margin: 2px 0; white-space: nowrap; overflow: hidden;
+            text-overflow: ellipsis; }
+  #hud li .n { color: #f9e2af; }
+  #hud li .place { color: #6c7086; }
+
+  .tip {
+    background: rgba(5, 8, 20, 0.9); color: #cdd6f4;
+    border: 1px solid rgba(120, 160, 255, 0.35); border-radius: 6px;
+    padding: 6px 9px;
+    font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  }
+  .tip b { color: #89b4fa; }
+  .tip .place { color: #6c7086; }
+</style>
+</head>
+<body>
+<div id="globe"></div>
+<div id="hud">
+  <h1>home traffic globe</h1>
+  <div class="sub" id="status">waiting for globe_data.json&hellip;</div>
+  <ol id="top"></ol>
+</div>
+
+<script src="https://unpkg.com/globe.gl@2"></script>
+<script>
+const DATA_URL = "reports/globe_data.json";
+const POLL_MS = 10000;               // matches FLUSH_SECONDS in geo_enrich.py
+const TEX = "https://unpkg.com/three-globe/example/img";
+
+// Arc/point color by traffic volume: cool blue for a few hits,
+// hot amber for the destinations this network hammers.
+function heat(count, max) {
+  const t = Math.min(1, Math.log1p(count) / Math.log1p(max || 1));
+  const hue = 210 - 170 * t;         // 210 (blue) -> 40 (amber)
+  return `hsl(${hue}, 90%, 60%)`;
+}
+
+function tipHtml(d) {
+  return `<div class="tip"><b>${d.label}</b><br>
+    <span class="place">${d.place || "unknown location"}</span><br>
+    ${d.count} event${d.count === 1 ? "" : "s"}` +
+    (d.devices ? ` &middot; ${d.devices} device${d.devices === 1 ? "" : "s"}` : "") +
+    `</div>`;
+}
+
+const globe = Globe()(document.getElementById("globe"))
+  .globeImageUrl(`${TEX}/earth-night.jpg`)
+  .bumpImageUrl(`${TEX}/earth-topology.png`)
+  .backgroundImageUrl(`${TEX}/night-sky.png`)
+  .atmosphereColor("#3a6dd8")
+  .atmosphereAltitude(0.18)
+  // arcs: home -> destination, animated dashes so live traffic feels live
+  .arcStartLat(d => d.startLat).arcStartLng(d => d.startLng)
+  .arcEndLat(d => d.endLat).arcEndLng(d => d.endLng)
+  .arcColor(d => [ "rgba(120,160,255,0.25)", d._color ])
+  .arcStroke(d => 0.15 + 0.5 * Math.sqrt(d._t))
+  .arcAltitudeAutoScale(0.4)
+  .arcDashLength(0.5).arcDashGap(1.2)
+  .arcDashAnimateTime(d => 4000 - 2500 * d._t)   // busier = faster
+  .arcsTransitionDuration(500)
+  .arcLabel(d => tipHtml(d))
+  // points: destination markers sized by volume, plus the home marker
+  .pointColor(d => d._color)
+  .pointAltitude(d => d._home ? 0.015 : 0.002 + 0.05 * d._t)
+  .pointRadius(d => d._home ? 0.55 : 0.18 + 0.25 * d._t)
+  .pointsTransitionDuration(500)
+  .pointLabel(d => d._home
+    ? `<div class="tip"><b>${d.label}</b></div>` : tipHtml(d));
+
+globe.controls().autoRotate = true;
+globe.controls().autoRotateSpeed = 0.4;
+window.addEventListener("resize",
+  () => globe.width(window.innerWidth).height(window.innerHeight));
+
+const statusEl = document.getElementById("status");
+const topEl = document.getElementById("top");
+let lastGenerated = null;
+let centeredOnce = false;
+
+function render(data) {
+  const max = Math.max(1, ...data.arcs.map(a => a.count));
+  for (const a of data.arcs) {
+    a._t = Math.log1p(a.count) / Math.log1p(max);
+    a._color = heat(a.count, max);
+  }
+  for (const p of data.points) {
+    p._t = Math.log1p(p.count) / Math.log1p(max);
+    p._color = heat(p.count, max);
+  }
+  const home = { lat: data.home.lat, lng: data.home.lng,
+                 label: data.home.label, _home: true, _color: "#a6e3a1" };
+
+  globe.arcsData(data.arcs).pointsData([home, ...data.points]);
+
+  if (!centeredOnce) {   // fly to home once, then leave the camera alone
+    globe.pointOfView({ lat: data.home.lat, lng: data.home.lng, altitude: 2.2 }, 1200);
+    centeredOnce = true;
+  }
+
+  statusEl.className = "sub";
+  statusEl.textContent =
+    `${data.arcs.length} destinations · updated ${data.generated}`;
+
+  topEl.innerHTML = data.arcs.slice()
+    .sort((a, b) => b.count - a.count).slice(0, 10).map(a =>
+    `<li><span class="n">${a.count}×</span> ${a.label}` +
+    (a.city || a.country
+      ? ` <span class="place">${[a.city, a.country].filter(Boolean).join(", ")}</span>`
+      : "") + `</li>`).join("");
+}
+
+async function poll() {
+  try {
+    const res = await fetch(DATA_URL, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.generated !== lastGenerated) {   // skip no-op redraws
+      lastGenerated = data.generated;
+      render(data);
+    }
+  } catch (e) {
+    statusEl.className = "err";
+    statusEl.textContent = `can't read ${DATA_URL} (${e.message}) - ` +
+      `is geo_enrich.py running, and is this page served from tools/?`;
+  }
+}
+
+poll();
+setInterval(poll, POLL_MS);
+</script>
+</body>
+</html>

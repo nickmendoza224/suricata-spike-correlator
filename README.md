@@ -93,6 +93,26 @@ It rewrites `reports/globe_data.json` every 10 seconds with
 / `HOME_LNG` in the script to your own location — that's where the
 arcs originate.
 
+### View the globe
+
+`tools/globe.html` is the frontend — a single file, no build step.
+Serve the `tools/` directory so the relative path to `reports/`
+works, then open it in a browser:
+
+```bash
+cd tools
+python3 -m http.server 8080
+# from any machine on the LAN:
+#   http://<pi-address>:8080/globe.html
+```
+
+It polls `globe_data.json` every 10 seconds and draws an animated arc
+from home to each destination, colored and sized by traffic volume,
+with a top-10 list overlaid. Hover any arc or point for hostname,
+location, and event/device counts. (The globe library and Earth
+textures load from a CDN, so the *viewing* browser needs internet —
+the capture pipeline on the Pi stays fully offline.)
+
 ## Tuning
 
 Rule thresholds live in `rules/custom-spike.rules` — the `count` and
