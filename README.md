@@ -19,6 +19,10 @@ talking to." That's the piece I built.
   When a custom SPIKE rule fires, it looks back over the preceding
   60 seconds and reports every DNS name and TLS SNI hostname that host
   contacted, then saves a JSON report to `reports/`.
+- **`tools/geo_enrich.py`** — tails the same `eve.json`, but instead of
+  waiting for alerts it geolocates every public destination (MaxMind
+  GeoLite2, fully offline) and aggregates them into
+  `reports/globe_data.json` — arc/point data for a live traffic globe.
 
 **Note on encryption:** this never decrypts HTTPS traffic — that's not
 possible without the private session keys. The TLS SNI field (which
@@ -63,12 +67,31 @@ sudo systemctl status suricata
 
 ```bash
 cd tools
-pip install -r ../requirements.txt   # currently no third-party deps, stdlib only
+pip install -r ../requirements.txt
 sudo python3 eve_watcher.py
 ```
 
 (`sudo` is needed to read `/var/log/suricata/eve.json`, depending on
 your file permissions — check with `ls -l /var/log/suricata/`.)
+
+### Run the globe mapper (optional)
+
+`tools/geo_enrich.py` needs the free GeoLite2-City database. Sign up at
+https://www.maxmind.com/en/geolite2/signup, download
+`GeoLite2-City.mmdb`, and drop it next to the script (or edit
+`DB_PATH`). The `.mmdb` file is licensed per-user and gitignored —
+don't commit it.
+
+```bash
+cd tools
+pip install -r ../requirements.txt   # includes maxminddb
+sudo python3 geo_enrich.py
+```
+
+It rewrites `reports/globe_data.json` every 10 seconds with
+`{arcs, points, home}` for the globe frontend to poll. Set `HOME_LAT`
+/ `HOME_LNG` in the script to your own location — that's where the
+arcs originate.
 
 ## Tuning
 

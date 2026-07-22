@@ -3,3 +3,5 @@ __pycache__/
 tools/reports/
 .env
 tools/.env
+*.mmdb
+reports/
